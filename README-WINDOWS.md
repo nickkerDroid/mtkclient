@@ -15,11 +15,17 @@ cd mtkclient
 pip3 install -r requirements.txt
 ```
 
-#### Get latest UsbDk 64-Bit
-- Install normal MTK Serial Port driver (or use default Windows COM Port one, make sure no exclamation is seen)
-- Get usbdk installer (.msi) from [here](https://github.com/daynix/UsbDk/releases/) and install it
-- Test on device connect using "UsbDkController -n" if you see a device with 0x0E8D 0x0003
-- Works fine under Windows 10 and 11 :D
+#### USB driver (including USB 3.x ports)
+USB 3.x ports are backward compatible with the USB 2/full-speed device used by
+MediaTek bootroms; no USB 2 port is required. Install the normal MTK Serial
+Port driver (or use the default Windows COM Port driver, with no warning icon).
+The client now uses libusb's native Windows backend by default, which works
+with xHCI/USB 3 controllers.
+
+UsbDk is only needed if the native backend cannot claim the device. If you
+install it, test with `UsbDkController -n` and check for `0x0E8D 0x0003`.
+A different cable, avoiding an unpowered hub, and holding the device's boot
+key while connecting are still important troubleshooting steps.
 
 #### Building wheel issues (creds to @Oyoh-Edmond)
 ##### Download and Install the Build Tools:

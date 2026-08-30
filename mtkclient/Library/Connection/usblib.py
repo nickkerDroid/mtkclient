@@ -16,7 +16,6 @@ import usb.backend.libusb1
 from struct import pack, calcsize
 from enum import Enum
 from binascii import hexlify
-from ctypes import c_void_p, c_int
 
 from mtkclient.Library.DA.xmlflash.xml_param import max_xml_data_length
 from mtkclient.Library.utils import write_object
@@ -129,19 +128,27 @@ class UsbClass(DeviceClass):
         self.EP_OUT = None
         self.is_serial = False
         self.queue = Queue()
-        if sys.platform.startswith('freebsd') or sys.platform.startswith('linux') or sys.platform.startswith('darwin'):
-            self.backend = usb.backend.libusb1.get_backend(find_library=lambda x: "libusb-1.0.so")
-        elif sys.platform.startswith('win32'):
-            if calcsize("P") * 8 == 64:
-                self.backend = usb.backend.libusb1.get_backend(find_library=lambda x: "libusb-1.0.dll")
-            else:
-                self.backend = usb.backend.libusb1.get_backend(find_library=lambda x: "libusb32-1.0.dll")
-        if self.backend is not None:
-            try:
-                self.backend.lib.libusb_set_option.argtypes = [c_void_p, c_int]
-                self.backend.lib.libusb_set_option(self.backend.ctx, 1)
-            except Exception:
-                self.backend = None
+        # USB 3 controllers use the same libusb API as USB 2 controllers. Do
+        # not force the deprecated UsbDk backend: on Windows that can make
+        # devices attached to an xHCI (USB 3) controller disappear.
+        self.backend = self._get_libusb_backend()
+
+    @staticmethod
+    def _get_libusb_backend():
+        """Load libusb using the ABI names used by the current platform."""
+        if sys.platform.startswith(("freebsd", "linux", "darwin")):
+            names = ("libusb-1.0.so.0", "libusb-1.0.so")
+        elif sys.platform.startswith("win"):
+            names = (("libusb-1.0.dll",) if calcsize("P") * 8 == 64
+                     else ("libusb32-1.0.dll", "libusb-1.0.dll"))
+        else:
+            names = (None,)
+        for name in names:
+            backend = usb.backend.libusb1.get_backend(
+                find_library=lambda _unused, n=name: n)
+            if backend is not None:
+                return backend
+        return None
 
     def set_fast_mode(self, enabled):
         self.fast = bool(enabled)
@@ -565,7 +572,9 @@ class UsbClass(DeviceClass):
                 else:
                     self.info(repr(e))
                     return b""
-            if res[-1] == b"\x00":
+            # bytearray indexing returns an int (not a one-byte bytes object).
+            # This matters with short packets, which are common on USB 3 hubs.
+            if res and res[-1] == 0:
                 break
 
         if loglevel == logging.DEBUG:
